@@ -1,39 +1,14 @@
-const profileName = "Devin Thomas";
-const maxMessageLength = 300;
-const desktopMediaQuery = window.matchMedia("(min-width: 1024px)");
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const invalidEmailCharacterPattern = /[^a-zA-Z0-9@._-]/;
-const invalidMessageCharacterPattern = /[^a-zA-Z0-9@._\-\s]/;
-
-const fallbackProject = {
-    project_name: "Project details coming soon",
-    short_description: "More project details will be added soon.",
-    long_description: "This project is still being documented, so a full description is not available yet.",
-    card_image: "./images/card_placeholder_bg.webp",
-    spotlight_image: "./images/spotlight_placeholder_bg.webp",
-    url: ""
-};
-
-const customProjects = [
-    {
-        project_id: "project_ui_audit",
-        project_name: "Portfolio Accessibility Audit",
-        short_description: "Improve keyboard and screen reader support.",
-        long_description: "Review a portfolio experience for semantic structure, focus behavior, contrast, and responsive interactions to create a more inclusive final product.",
-        card_image: "./images/social_media_card.webp",
-        spotlight_image: "./images/social_media_spotlight.webp",
-        url: "https://example.com/accessibility-audit"
-    },
-    {
-        project_id: "project_dashboard",
-        project_name: "Neighborhood Events Dashboard",
-        short_description: "Track local events with a clean dashboard.",
-        long_description: "Build a responsive dashboard that highlights community events, upcoming schedules, and user-friendly filtering patterns for quick browsing.",
-        card_image: "./images/weather_app_card.webp",
-        spotlight_image: "./images/weather_app_spotlight.webp",
-        url: "https://example.com/neighborhood-events"
-    }
-];
+import {
+    customProjects,
+    fallbackProject,
+    getEmailValidationErrors,
+    getMessageValidationErrors,
+    getSafeProject,
+    getSafeText,
+    maxMessageLength,
+    normalizeAssetPath,
+    profileName
+} from "./portfolio-core.js";
 
 const state = {
     projects: [],
@@ -59,32 +34,8 @@ const elements = {
     charactersLeft: document.getElementById("charactersLeft")
 };
 
-function normalizeAssetPath(pathValue) {
-    if (typeof pathValue !== "string" || pathValue.trim() === "") {
-        return "";
-    }
-
-    return pathValue.replace(/^\.\.\//, "./");
-}
-
-function getSafeText(value, fallbackText) {
-    if (typeof value !== "string" || value.trim() === "") {
-        return fallbackText;
-    }
-
-    return value.trim();
-}
-
-function getSafeProject(project) {
-    return {
-        project_id: getSafeText(project.project_id, `project-${Date.now()}`),
-        project_name: getSafeText(project.project_name, fallbackProject.project_name),
-        short_description: getSafeText(project.short_description, fallbackProject.short_description),
-        long_description: getSafeText(project.long_description, fallbackProject.long_description),
-        card_image: normalizeAssetPath(getSafeText(project.card_image, fallbackProject.card_image)),
-        spotlight_image: normalizeAssetPath(getSafeText(project.spotlight_image, fallbackProject.spotlight_image)),
-        url: getSafeText(project.url, fallbackProject.url)
-    };
+function isDesktopViewport() {
+    return window.matchMedia("(min-width: 1024px)").matches;
 }
 
 function createLoadingCard(label) {
@@ -93,6 +44,7 @@ function createLoadingCard(label) {
     const description = document.createElement("p");
 
     card.className = "projectCard inactive";
+    card.setAttribute("aria-hidden", "true");
     card.style.backgroundImage = `url("${fallbackProject.card_image}")`;
     card.style.backgroundPosition = "center";
     card.style.backgroundSize = "cover";
@@ -130,6 +82,7 @@ function renderLoadingState() {
     const spotlightHeading = document.createElement("h3");
     const spotlightDescription = document.createElement("p");
 
+    spotlightHeading.id = "projectSpotlightHeading";
     spotlightHeading.textContent = "Loading spotlight...";
     spotlightDescription.textContent = "Project details will appear here once the data is ready.";
 
@@ -176,15 +129,17 @@ function renderAboutMe(aboutData) {
 }
 
 function createProjectCard(project) {
-    const card = document.createElement("div");
+    const card = document.createElement("button");
     const title = document.createElement("h4");
     const description = document.createElement("p");
 
     card.className = "projectCard inactive";
     card.id = project.project_id;
-    card.tabIndex = 0;
-    card.setAttribute("role", "button");
+    card.type = "button";
+    card.value = project.project_id;
+    card.setAttribute("role", "option");
     card.setAttribute("aria-label", `${project.project_name} project card`);
+    card.setAttribute("aria-selected", "false");
     card.style.backgroundImage = `url("${project.card_image}")`;
     card.style.backgroundPosition = "center";
     card.style.backgroundSize = "cover";
@@ -205,7 +160,8 @@ function updateCardSelection(selectedProjectId) {
 
         card.classList.toggle("active", isActive);
         card.classList.toggle("inactive", !isActive);
-        card.setAttribute("aria-pressed", String(isActive));
+        card.setAttribute("aria-selected", String(isActive));
+        card.tabIndex = isActive ? 0 : -1;
     });
 }
 
@@ -215,10 +171,12 @@ function updateSpotlight(project) {
     const link = document.createElement("a");
     const hasProjectUrl = project.url !== "";
 
+    heading.id = "projectSpotlightHeading";
     heading.textContent = project.project_name;
     description.textContent = project.long_description;
     link.textContent = hasProjectUrl ? "Click here to see more..." : "Project details coming soon...";
     link.href = hasProjectUrl ? project.url : "#projectsContainer";
+    link.setAttribute("aria-label", hasProjectUrl ? `Open ${project.project_name} details in a new tab` : `${project.project_name} details are not available yet`);
 
     if (hasProjectUrl) {
         link.target = "_blank";
@@ -236,7 +194,15 @@ function updateSpotlight(project) {
     elements.spotlightTitles.replaceChildren(heading, description, link);
 }
 
-function selectProject(projectId) {
+function focusProjectCard(projectId) {
+    const card = document.getElementById(projectId);
+
+    if (card) {
+        card.focus({ preventScroll: true });
+    }
+}
+
+function selectProject(projectId, options = {}) {
     const selectedProject = state.projects.find((project) => project.project_id === projectId);
 
     if (!selectedProject) {
@@ -246,6 +212,10 @@ function selectProject(projectId) {
     state.selectedProjectId = projectId;
     updateSpotlight(selectedProject);
     updateCardSelection(projectId);
+
+    if (options.focusCard) {
+        focusProjectCard(projectId);
+    }
 }
 
 function renderProjects(projects) {
@@ -260,13 +230,13 @@ function renderProjects(projects) {
 }
 
 function getScrollAmount() {
-    return desktopMediaQuery.matches ? 240 : 220;
+    return isDesktopViewport() ? 240 : 220;
 }
 
 function scrollProjectList(direction) {
     const scrollAmount = getScrollAmount() * direction;
 
-    if (desktopMediaQuery.matches) {
+    if (isDesktopViewport()) {
         elements.projectList.scrollBy({
             top: scrollAmount,
             behavior: "smooth"
@@ -298,6 +268,22 @@ function startContinuousScroll(direction) {
     }, 220);
 }
 
+function getProjectCards() {
+    return Array.from(elements.projectList.querySelectorAll(".projectCard"));
+}
+
+function moveProjectSelection(direction) {
+    const cards = getProjectCards();
+    const selectedIndex = cards.findIndex((card) => card.id === state.selectedProjectId);
+    const nextIndex = selectedIndex + direction;
+
+    if (nextIndex < 0 || nextIndex >= cards.length) {
+        return;
+    }
+
+    selectProject(cards[nextIndex].id, { focusCard: true });
+}
+
 function handleProjectCardSelection(event) {
     const projectCard = event.target.closest(".projectCard");
 
@@ -309,18 +295,30 @@ function handleProjectCardSelection(event) {
 }
 
 function handleProjectCardKeydown(event) {
-    if (event.key !== "Enter" && event.key !== " ") {
-        return;
-    }
-
     const projectCard = event.target.closest(".projectCard");
 
     if (!projectCard) {
         return;
     }
 
-    event.preventDefault();
-    selectProject(projectCard.id);
+    if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectProject(projectCard.id);
+        return;
+    }
+
+    const previousKey = isDesktopViewport() ? "ArrowUp" : "ArrowLeft";
+    const nextKey = isDesktopViewport() ? "ArrowDown" : "ArrowRight";
+
+    if (event.key === previousKey) {
+        event.preventDefault();
+        moveProjectSelection(-1);
+    }
+
+    if (event.key === nextKey) {
+        event.preventDefault();
+        moveProjectSelection(1);
+    }
 }
 
 function renderProjectError() {
@@ -331,6 +329,7 @@ function renderProjectError() {
     const heading = document.createElement("h3");
     const description = document.createElement("p");
 
+    heading.id = "projectSpotlightHeading";
     heading.textContent = "Projects are unavailable right now.";
     description.textContent = "Please refresh the page and try again in a moment.";
 
@@ -346,49 +345,13 @@ function updateCharacterCount() {
 
     elements.charactersLeft.textContent = `Characters left: ${remainingCharacters}`;
     elements.charactersLeft.classList.toggle("error", isOverLimit);
-    elements.charactersLeft.style.color = isOverLimit ? "var(--error)" : "";
-}
-
-function getEmailValidationErrors(emailValue) {
-    const emailErrors = [];
-
-    if (emailValue === "") {
-        emailErrors.push("Email is required.");
-        return emailErrors;
-    }
-
-    if (invalidEmailCharacterPattern.test(emailValue)) {
-        emailErrors.push("Email can only include letters, numbers, @, ., _, and -.");
-    }
-
-    if (!emailPattern.test(emailValue)) {
-        emailErrors.push("Email must use a valid address format.");
-    }
-
-    return emailErrors;
-}
-
-function getMessageValidationErrors(messageValue) {
-    const messageErrors = [];
-
-    if (messageValue.trim() === "") {
-        messageErrors.push("Message is required.");
-    }
-
-    if (invalidMessageCharacterPattern.test(messageValue)) {
-        messageErrors.push("Message can only include letters, numbers, spaces, @, ., _, and -.");
-    }
-
-    if (messageValue.length > maxMessageLength) {
-        messageErrors.push(`Message must be ${maxMessageLength} characters or fewer.`);
-    }
-
-    return messageErrors;
 }
 
 function displayValidationMessages(emailErrors, messageErrors) {
     elements.emailError.textContent = emailErrors.join(" ");
     elements.messageError.textContent = messageErrors.join(" ");
+    elements.email.setAttribute("aria-invalid", String(emailErrors.length > 0));
+    elements.message.setAttribute("aria-invalid", String(messageErrors.length > 0));
 }
 
 function validateFieldState() {
@@ -402,10 +365,29 @@ function validateFieldState() {
     return emailErrors.length === 0 && messageErrors.length === 0;
 }
 
+function focusFirstInvalidField(emailErrors, messageErrors) {
+    if (emailErrors.length > 0) {
+        elements.email.focus();
+        return;
+    }
+
+    if (messageErrors.length > 0) {
+        elements.message.focus();
+    }
+}
+
 function handleFormSubmit(event) {
     event.preventDefault();
 
-    if (!validateFieldState()) {
+    const emailValue = elements.email.value.trim();
+    const messageValue = elements.message.value;
+    const emailErrors = getEmailValidationErrors(emailValue);
+    const messageErrors = getMessageValidationErrors(messageValue);
+
+    displayValidationMessages(emailErrors, messageErrors);
+
+    if (emailErrors.length > 0 || messageErrors.length > 0) {
+        focusFirstInvalidField(emailErrors, messageErrors);
         return;
     }
 
@@ -446,7 +428,7 @@ function registerFormEvents() {
     });
 }
 
-async function initializePortfolio() {
+export async function initializePortfolio() {
     updatePageTitles();
     renderLoadingState();
     registerProjectEvents();
